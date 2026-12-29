@@ -18,6 +18,7 @@ export type FisBilgisi = {
   satici: string;
   saticiGuven: number;
   tarih: string | null;
+  belgeNo: string;
   kategori: Kategori;
   kurus: number | null;
   para: string;
@@ -70,6 +71,14 @@ function tarihBul(satirlar: Satir[]) {
       return `${m[3].length === 2 ? "20" + m[3] : m[3]}-${m[2]}-${m[1]}`;
   }
   return null;
+}
+
+function belgeNoBul(satirlar: Satir[]) {
+  for (const { metin } of satirlar) {
+    const m = sade(metin).match(/\bF[I1L][S5]\s?N[O0U]\s?[:.]?\s*(\d{1,8})\s*$/);
+    if (m) return m[1];
+  }
+  return "";
 }
 
 // Tek başına okunan tarih satırı: "2212-2026" gibi, ayraç kaybolsa da sekiz rakam yeter.
@@ -160,7 +169,7 @@ export function fisiCoz(satirlar: Satir[]): FisBilgisi {
 
   const butun = s.map((x) => x.buyuk).join("\n");
   const para = /₺|\bTL\b|\bTRY\b|KDV/.test(butun) ? "TRY" : /€|\bEUR/.test(butun) ? "EUR" : /\$|\bUSD\b/.test(butun) ? "USD" : "TRY";
-  return { satici, saticiGuven: satici ? adSatiri!.guven : 0, tarih: tarihBul(satirlar), kategori, kurus, para, kesin };
+  return { satici, saticiGuven: satici ? adSatiri!.guven : 0, tarih: tarihBul(satirlar), belgeNo: belgeNoBul(satirlar), kategori, kurus, para, kesin };
 }
 
 // Aynı fişin iki ayrı okumasını birleştirir. İki okuma aynı tutarı verirse tutar kesindir.
@@ -171,6 +180,8 @@ export function birlestir(a: FisBilgisi, b: FisBilgisi): FisBilgisi {
     satici: ad.satici,
     saticiGuven: ad.saticiGuven,
     tarih: a.tarih ?? b.tarih,
+    // İki okuma çelişiyorsa numara güvenilir değildir, boş kalsın.
+    belgeNo: a.belgeNo && b.belgeNo && a.belgeNo !== b.belgeNo ? "" : a.belgeNo || b.belgeNo,
     kategori: a.kategori === "Diğer" ? b.kategori : a.kategori,
     kurus: tutar.kurus,
     para: tutar.para,

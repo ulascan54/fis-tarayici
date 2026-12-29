@@ -5,6 +5,7 @@ import { fisleriBul } from "@/lib/bul";
 import { KATEGORILER, type Kategori } from "@/lib/coz";
 import { duzelt, fotografiAc, jpeg, taramaGorunumu } from "@/lib/gorsel";
 import { fisiOku } from "@/lib/ocr";
+import { excelYap } from "@/lib/excel";
 import { pdfYap } from "@/lib/pdf";
 
 type Fis = {
@@ -13,6 +14,7 @@ type Fis = {
   url: string;
   satici: string;
   tarih: string | null;
+  belgeNo: string;
   kategori: Kategori;
   tutar: string;
   para: string;
@@ -47,7 +49,7 @@ export default function Sayfa() {
   const [uyarilar, setUyarilar] = useState<string[]>([]);
   const [ilerleme, setIlerleme] = useState("");
   const [kopyaDurumu, setKopyaDurumu] = useState("");
-  const [pdfHazirlaniyor, setPdfHazirlaniyor] = useState(false);
+  const [hazirlanan, setHazirlanan] = useState<"pdf" | "xlsx" | null>(null);
   const kamera = useRef<HTMLInputElement>(null);
   const galeri = useRef<HTMLInputElement>(null);
 
@@ -76,6 +78,7 @@ export default function Sayfa() {
           url: URL.createObjectURL(gorsel),
           satici: bilgi.satici,
           tarih: bilgi.tarih,
+          belgeNo: bilgi.belgeNo,
           kategori: bilgi.kategori,
           tutar: metinTutar(bilgi.kurus),
           para: bilgi.para,
@@ -126,19 +129,31 @@ export default function Sayfa() {
     setUyarilar([]);
   }
 
-  async function indir() {
-    setPdfHazirlaniyor(true);
+  async function indir(tur: "pdf" | "xlsx") {
+    setHazirlanan(tur);
     try {
-      const url = URL.createObjectURL(await pdfYap(fisler.map((f) => f.gorsel)));
+      const url = URL.createObjectURL(
+        tur === "pdf"
+          ? await pdfYap(fisler.map((f) => f.gorsel))
+          : await excelYap(
+              fisler.map((f) => ({
+                tarih: f.tarih,
+                belgeNo: f.belgeNo.trim(),
+                aciklama: [f.satici.trim(), f.kategori === "Diğer" ? "" : f.kategori].filter(Boolean).join(" - "),
+                kurus: kurus(f.tutar),
+                para: f.para,
+              })),
+            ),
+      );
       const a = document.createElement("a");
       a.href = url;
-      a.download = `fisler-${new Date().toLocaleDateString("sv")}.pdf`;
+      a.download = `${tur === "pdf" ? "fisler" : "masraf-formu"}-${new Date().toLocaleDateString("sv")}.${tur}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch {
-      setUyarilar(["PDF hazırlanamadı, tekrar deneyin."]);
+      setUyarilar([`${tur === "pdf" ? "PDF" : "Excel"} hazırlanamadı, tekrar deneyin.`]);
     } finally {
-      setPdfHazirlaniyor(false);
+      setHazirlanan(null);
     }
   }
 
@@ -253,13 +268,21 @@ export default function Sayfa() {
                     Sil
                   </button>
                 </div>
-                <input
-                  className="tarih"
-                  type="date"
-                  aria-label="Tarih"
-                  value={f.tarih ?? ""}
-                  onChange={(e) => degistir(f.id, { tarih: e.target.value || null })}
-                />
+                <div className="alanlar tarihNo">
+                  <input
+                    type="date"
+                    aria-label="Tarih"
+                    value={f.tarih ?? ""}
+                    onChange={(e) => degistir(f.id, { tarih: e.target.value || null })}
+                  />
+                  <input
+                    aria-label="Fiş no"
+                    inputMode="numeric"
+                    placeholder="Fiş no"
+                    value={f.belgeNo}
+                    onChange={(e) => degistir(f.id, { belgeNo: e.target.value })}
+                  />
+                </div>
                 <div className="alanlar">
                   <select
                     aria-label="Kategori"
@@ -334,9 +357,14 @@ export default function Sayfa() {
                   {toplamMetni}
                 </strong>
               </div>
-              <button className="ana" onClick={indir} disabled={pdfHazirlaniyor || bekleyen > 0}>
-                {pdfHazirlaniyor ? "Hazırlanıyor" : "PDF indir"}
-              </button>
+              <div className="indir">
+                <button onClick={() => indir("xlsx")} disabled={hazirlanan !== null || bekleyen > 0}>
+                  {hazirlanan === "xlsx" ? "Hazırlanıyor" : "Excel indir"}
+                </button>
+                <button className="ana" onClick={() => indir("pdf")} disabled={hazirlanan !== null || bekleyen > 0}>
+                  {hazirlanan === "pdf" ? "Hazırlanıyor" : "PDF indir"}
+                </button>
+              </div>
             </div>
           </div>
         </footer>

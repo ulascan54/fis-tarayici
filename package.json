@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@tesseract.js-data/tur": "^1.0.0",
+    "exceljs": "^4.4.0",
     "heic-to": "^1.6.7",
     "next": "^16.5.3",
     "pdf-lib": "^1.17.1",

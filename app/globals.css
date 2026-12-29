@@ -76,10 +76,11 @@ input, select {
 .ust { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
 .ust .ad { flex: 1; min-width: 0; font-weight: 700; }
 .sil { min-height: 32px; padding: 0 8px; margin: -4px -4px 0 0; border: 0; background: none; color: var(--soluk); font-weight: 500; }
-.tarih, .kontrol { font-size: 14px; }
-.tarih { color: var(--soluk); margin-top: 8px; width: 100%; min-width: 0; }
+.kontrol { font-size: 14px; }
 .alanlar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-.alanlar select { width: 100%; min-width: 0; }
+.alanlar.tarihNo { grid-template-columns: 2fr 1fr; }
+.tarihNo > input { padding: 0 8px; }
+.alanlar select, .alanlar > input { width: 100%; min-width: 0; }
 .tutar { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .tutar input { flex: 1; width: 0; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
 .tutar input[aria-invalid="true"] { border-color: var(--uyari); }
@@ -95,7 +96,9 @@ footer {
 .ic { max-width: 608px; margin: 0 auto; }
 .kategoriler { display: flex; gap: 6px 16px; overflow-x: auto; white-space: nowrap; font-size: 14px; color: var(--soluk); }
 .kategoriler b { color: var(--yazi); font-variant-numeric: tabular-nums; }
-.alt { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
+.indir { display: flex; flex: 1 1 auto; justify-content: flex-end; gap: 8px; }
+.indir button { padding: 0 12px; white-space: nowrap; }
+.alt { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
 .alt small { display: block; color: var(--soluk); }
 .toplam { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .donen { animation-duration: 3s; } }
