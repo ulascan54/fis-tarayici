@@ -1,31 +1,6 @@
-import type { Nokta, OkunanFis } from "./fis";
-
-const MAX_KENAR = 2576;
-const MAX_TOKEN = 4784;
-
-// Modelin görseli küçültmeden işlediği en büyük boyut. Aynı boyutta gönderince
-// dönen köşe koordinatları doğrudan bu görsele karşılık gelir.
-export function modelBoyutu(w: number, h: number): [number, number] {
-  const sigar = (a: number, b: number) => {
-    const x = Math.ceil(a / 28);
-    const y = Math.ceil(b / 28);
-    return x * 28 <= MAX_KENAR && y * 28 <= MAX_KENAR && x * y <= MAX_TOKEN;
-  };
-  if (sigar(w, h)) return [w, h];
-  if (h > w) {
-    const [b, a] = modelBoyutu(h, w);
-    return [a, b];
-  }
-  const oran = w / h;
-  let lo = 1;
-  let hi = w;
-  while (lo + 1 < hi) {
-    const orta = (lo + hi) >> 1;
-    if (sigar(orta, Math.max(Math.round(orta / oran), 1))) lo = orta;
-    else hi = orta;
-  }
-  return [lo, Math.max(Math.round(lo / oran), 1)];
-}
+export type Nokta = { x: number; y: number };
+// Saat yönünde: sol üst, sağ üst, sağ alt, sol alt.
+export type Dortgen = [Nokta, Nokta, Nokta, Nokta];
 
 export function tuval(w: number, h: number) {
   const c = document.createElement("canvas");
@@ -39,11 +14,34 @@ export const jpeg = (c: HTMLCanvasElement, kalite: number) =>
     c.toBlob((b) => (b ? ok(b) : no(new Error("Görsel hazırlanamadı."))), "image/jpeg", kalite),
   );
 
-export function kucult(kaynak: HTMLCanvasElement) {
-  const [w, h] = modelBoyutu(kaynak.width, kaynak.height);
-  const { c, ctx } = tuval(w, h);
+export function boyutlandir(kaynak: HTMLCanvasElement, oran: number) {
+  const { c, ctx } = tuval(
+    Math.max(1, Math.round(kaynak.width * oran)),
+    Math.max(1, Math.round(kaynak.height * oran)),
+  );
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(kaynak, 0, 0, w, h);
+  ctx.drawImage(kaynak, 0, 0, c.width, c.height);
+  return c;
+}
+
+// Küçük eğrilikleri düzeltir; açılan köşeler beyaz kalır.
+export function egriligiAl(kaynak: HTMLCanvasElement, aci: number) {
+  const { c, ctx } = tuval(kaynak.width, kaynak.height);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.translate(c.width / 2, c.height / 2);
+  ctx.rotate(aci);
+  ctx.drawImage(kaynak, -c.width / 2, -c.height / 2);
+  return c;
+}
+
+export function dondur(kaynak: HTMLCanvasElement, ceyrek: number) {
+  if (ceyrek % 4 === 0) return kaynak;
+  const yan = ceyrek % 2 === 1;
+  const { c, ctx } = tuval(yan ? kaynak.height : kaynak.width, yan ? kaynak.width : kaynak.height);
+  ctx.translate(c.width / 2, c.height / 2);
+  ctx.rotate((ceyrek * Math.PI) / 2);
+  ctx.drawImage(kaynak, -kaynak.width / 2, -kaynak.height / 2);
   return c;
 }
 
@@ -91,19 +89,12 @@ export async function fotografiAc(dosya: File) {
 const uzaklik = (a: Nokta, b: Nokta) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // Eğik duran fişi dört köşesinden düz bir dikdörtgene açar.
-export function duzelt(kaynak: HTMLCanvasElement, koseler: OkunanFis["koseler"], olcek: number) {
-  const ham = [koseler.sol_ust, koseler.sag_ust, koseler.sag_alt, koseler.sol_alt];
-  const mx = ham.reduce((t, p) => t + p.x, 0) / 4;
-  const my = ham.reduce((t, p) => t + p.y, 0) / 4;
-  // Köşe tahmini birkaç piksel içeride kalırsa yazı kesilmesin diye %2 pay.
-  const [a, b, c, d] = ham.map((p) => ({
-    x: (mx + (p.x - mx) * 1.02) * olcek,
-    y: (my + (p.y - my) * 1.02) * olcek,
-  }));
+export function duzelt(kaynak: HTMLCanvasElement, koseler: Dortgen) {
+  const [a, b, c, d] = koseler;
   const gw = Math.max(uzaklik(a, b), uzaklik(d, c));
   const gh = Math.max(uzaklik(a, d), uzaklik(b, c));
   if (!(gw >= 20 && gh >= 20)) throw new Error("Fişin kenarları bulunamadı.");
-  const k = Math.min(1, 2400 / Math.max(gw, gh));
+  const k = Math.min(1, 3200 / Math.max(gw, gh));
   const w = Math.round(gw * k);
   const h = Math.round(gh * k);
 
@@ -187,6 +178,7 @@ export function taramaGorunumu(kaynak: HTMLCanvasElement) {
       kagit[ty * gx + tx] = Math.max(v, 60);
     }
 
+  const oranlar = new Float32Array(w * h);
   for (let y = 0; y < h; y++) {
     const fy = Math.min(gy - 1, Math.max(0, (y + 0.5) / kare - 0.5));
     const iy = Math.floor(fy);
@@ -197,12 +189,41 @@ export function taramaGorunumu(kaynak: HTMLCanvasElement) {
       const ix2 = Math.min(gx - 1, ix + 1);
       const ust = kagit[iy * gx + ix] * (1 - fx + ix) + kagit[iy * gx + ix2] * (fx - ix);
       const alt = kagit[iy2 * gx + ix] * (1 - fx + ix) + kagit[iy2 * gx + ix2] * (fx - ix);
-      const oran = gri[y * w + x] / (ust * (1 - fy + iy) + alt * (fy - iy));
-      const p = y * w + x;
-      const deger = Math.max(0, Math.min(1, (oran - 0.25) / 0.65)) * 255;
-      d[p * 4] = d[p * 4 + 1] = d[p * 4 + 2] = deger;
+      oranlar[y * w + x] = Math.min(1, gri[y * w + x] / (ust * (1 - fy + iy) + alt * (fy - iy)));
     }
   }
+  // Soluk fişte yazı açık gri kalır; en koyu yazıyı siyaha çekerek hepsini aynı netliğe getir.
+  const orneklem = oranlar.filter((_, i) => i % 7 === 0).sort();
+  const koyu = Math.min(0.62, orneklem[Math.floor(orneklem.length * 0.03)]);
+  for (let p = 0; p < oranlar.length; p++)
+    d[p * 4] = d[p * 4 + 1] = d[p * 4 + 2] = Math.max(0, Math.min(1, (oranlar[p] - koyu) / (0.9 - koyu))) * 255;
+  kenarSil(d, w, h);
   ctx.putImageData(img, 0, 0);
   return c;
+}
+
+// Kâğıdın dışında kalan koyu zemin şeritlerini, görselin kenarından başlayarak beyaza boyar.
+// Derinlik sınırlı: kenara değen bir yazıdan içeri doğru ilerlemesin.
+function kenarSil(d: Uint8ClampedArray, w: number, h: number) {
+  const derin = Math.round(Math.min(w, h) * 0.07);
+  const yigin: number[] = [];
+  const ekle = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    if (Math.min(x, y, w - 1 - x, h - 1 - y) > derin) return;
+    const p = (y * w + x) * 4;
+    if (d[p] > 215) return;
+    d[p] = d[p + 1] = d[p + 2] = 255;
+    yigin.push(y * w + x);
+  };
+  for (let x = 0; x < w; x++) (ekle(x, 0), ekle(x, h - 1));
+  for (let y = 0; y < h; y++) (ekle(0, y), ekle(w - 1, y));
+  while (yigin.length) {
+    const p = yigin.pop()!;
+    const x = p % w;
+    const y = (p / w) | 0;
+    ekle(x - 1, y);
+    ekle(x + 1, y);
+    ekle(x, y - 1);
+    ekle(x, y + 1);
+  }
 }

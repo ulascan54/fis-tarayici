@@ -33,9 +33,6 @@ button.ana { background: var(--vurgu); border-color: var(--vurgu); color: var(--
 button:disabled { opacity: 0.55; cursor: default; }
 :focus-visible { outline: 3px solid var(--vurgu); outline-offset: 2px; }
 .cekim { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.kod { margin-top: 16px; padding: 16px; border-radius: 12px; background: var(--yuzey); }
-.kod div { display: flex; gap: 10px; margin-top: 8px; }
-.kod input { flex: 1; min-width: 0; }
 input, select {
   height: 44px;
   padding: 0 10px;
@@ -99,3 +96,19 @@ footer {
 .alt small { display: block; color: var(--soluk); }
 .toplam { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .donen { animation-duration: 3s; } }
+.mesaj { margin-top: 28px; }
+.mesaj h2 { margin: 0 0 8px; font-size: 18px; }
+.mesaj pre {
+  margin: 0 0 10px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--yuzey);
+  font: inherit;
+  font-size: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mesaj button { width: 100%; }
+.kunye { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 32px; color: var(--soluk); font-size: 14px; }
+.kunye a { color: var(--vurgu); }
+.kunye a:last-child { margin-left: auto; }

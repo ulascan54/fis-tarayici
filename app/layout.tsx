@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Fiş Tarayıcı",
   description: "Fişleri çek, tutarları gör, tek PDF olarak indir.",
-  robots: { index: false },
+  authors: [{ name: "Ulaş Can Demirbağ", url: "https://github.com/ulascan54" }],
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 

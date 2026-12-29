@@ -1,8 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { KATEGORILER, type Kategori, type OkunanFis, type Yanit } from "@/lib/fis";
-import { duzelt, fotografiAc, jpeg, kucult, taramaGorunumu } from "@/lib/gorsel";
+import { fisleriBul } from "@/lib/bul";
+import { KATEGORILER, type Kategori } from "@/lib/coz";
+import { duzelt, fotografiAc, jpeg, taramaGorunumu } from "@/lib/gorsel";
+import { fisiOku } from "@/lib/ocr";
 import { pdfYap } from "@/lib/pdf";
 
 type Fis = {
@@ -17,9 +19,7 @@ type Fis = {
   kontrol: boolean;
 };
 
-class KodGerekli extends Error {}
-
-const metinTutar = (n: number | null) => (n === null ? "" : n.toFixed(2).replace(".", ","));
+const metinTutar = (k: number | null) => (k === null ? "" : (k / 100).toFixed(2).replace(".", ","));
 
 // "1.234,50", "1234,5" ve "1234.50" yazımlarını kuruşa çevirir.
 function kurus(s: string): number | null {
@@ -41,80 +41,68 @@ const tarihYaz = (t: string | null) => {
   return m ? `${m[3]}.${m[2]}.${m[1]}` : "Tarih yok";
 };
 
-async function oku(tuval: HTMLCanvasElement): Promise<OkunanFis[]> {
-  const r = await fetch("/api/oku", {
-    method: "POST",
-    headers: {
-      "content-type": "image/jpeg",
-      "x-erisim-kodu": encodeURIComponent(localStorage.getItem("erisim-kodu") ?? ""),
-    },
-    body: await jpeg(tuval, 0.88),
-  });
-  const veri = await r.json().catch(() => null);
-  if (r.status === 401) throw new KodGerekli();
-  if (!r.ok || !veri) throw new Error(veri?.hata ?? "Sunucuya ulaşılamadı, tekrar deneyin.");
-  return (veri as Yanit).fisler;
-}
-
 export default function Sayfa() {
   const [fisler, setFisler] = useState<Fis[]>([]);
   const [bekleyen, setBekleyen] = useState(0);
   const [uyarilar, setUyarilar] = useState<string[]>([]);
-  const [kodIste, setKodIste] = useState<File[] | null>(null);
+  const [ilerleme, setIlerleme] = useState("");
+  const [kopyaDurumu, setKopyaDurumu] = useState("");
   const [pdfHazirlaniyor, setPdfHazirlaniyor] = useState(false);
   const kamera = useRef<HTMLInputElement>(null);
   const galeri = useRef<HTMLInputElement>(null);
 
   async function isle(dosya: File) {
+    setIlerleme("Fişler ayrılıyor");
     const foto = await fotografiAc(dosya);
-    const kucuk = kucult(foto);
-    const okunan = await oku(kucuk);
-    if (!okunan.length) throw new Error("Bu fotoğrafta fiş bulunamadı.");
+    const yerler = fisleriBul(foto);
+    let biten = 0;
+    let atlanan = 0;
+    setIlerleme(`${yerler.length} fiş okunuyor`);
 
-    const sonuclar = await Promise.allSettled(
-      okunan.map(async (ilk): Promise<Fis> => {
-        const duz = duzelt(foto, ilk.koseler, foto.width / kucuk.width);
-        let f = ilk;
-        // Uzaktan okunmayan tutarı, tam çözünürlüklü kırpılmış fişten bir kez daha oku.
-        if (okunan.length > 1 && (!ilk.okunakli || ilk.tutar === null)) {
-          const tekrar = await oku(kucult(duz)).catch(() => []);
-          if (tekrar.length === 1) f = tekrar[0];
+    const okunan = await Promise.all(
+      yerler.map(async (yer): Promise<Fis | null> => {
+        const sonuc = await fisiOku(taramaGorunumu(duzelt(foto, yer)));
+        biten++;
+        setIlerleme(`${yerler.length} fişten ${biten} tanesi okundu`);
+        if (!sonuc) {
+          atlanan++;
+          return null;
         }
-        const gorsel = await jpeg(taramaGorunumu(duz), 0.85);
+        const { tarama, bilgi } = sonuc;
+        const gorsel = await jpeg(tarama, 0.85);
         return {
           id: crypto.randomUUID(),
           gorsel,
           url: URL.createObjectURL(gorsel),
-          satici: f.satici,
-          tarih: f.tarih,
-          kategori: f.kategori,
-          tutar: metinTutar(f.tutar),
-          para: f.para_birimi || "TRY",
-          kontrol: !f.okunakli || f.tutar === null,
+          satici: bilgi.satici,
+          tarih: bilgi.tarih,
+          kategori: bilgi.kategori,
+          tutar: metinTutar(bilgi.kurus),
+          para: bilgi.para,
+          kontrol: !bilgi.kesin,
         };
       }),
     );
-    const iyi = sonuclar.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
+    const iyi = okunan.filter((f) => f !== null);
     setFisler((o) => [...o, ...iyi]);
-    const eksik = sonuclar.length - iyi.length;
-    if (eksik) throw new Error(`${eksik} fiş kırpılamadı. Onları ayrıca çekin.`);
+    if (!iyi.length)
+      throw new Error("Bu fotoğrafta okunabilen fiş bulunamadı. Koyu bir zeminde, daha yakından çekin.");
+    if (atlanan) throw new Error(`${atlanan} parça okunamadığı için atlandı. Eksik fiş varsa onu ayrıca çekin.`);
   }
 
   async function ekle(dosyalar: File[]) {
     if (!dosyalar.length) return;
     setUyarilar([]);
     setBekleyen((n) => n + dosyalar.length);
-    const kodsuz: File[] = [];
     for (const d of dosyalar) {
       try {
         await isle(d);
       } catch (e) {
-        if (e instanceof KodGerekli) kodsuz.push(d);
-        else setUyarilar((u) => [...u, e instanceof Error ? e.message : "Fotoğraf işlenemedi."]);
+        console.error(e);
+        setUyarilar((u) => [...u, e instanceof Error ? e.message : "Fotoğraf işlenemedi."]);
       }
       setBekleyen((n) => n - 1);
     }
-    if (kodsuz.length) setKodIste(kodsuz);
   }
 
   function secildi(e: React.ChangeEvent<HTMLInputElement>) {
@@ -161,12 +149,49 @@ export default function Sayfa() {
     kategoriler.set(a, (kategoriler.get(a) ?? 0) + k);
   }
 
+  // Aynı alışverişin fişi ve kart slibi birlikte çekilince tutar iki kez toplanır.
+  const tekrarMi = (f: Fis, i: number) => {
+    const k = kurus(f.tutar);
+    return (
+      k !== null &&
+      fisler.slice(0, i).some(
+        (o) => kurus(o.tutar) === k && o.para === f.para && (!o.tarih || !f.tarih || o.tarih === f.tarih),
+      )
+    );
+  };
+
+  const toplamMetni = [...toplamlar].map(([b, k]) => para(k, b)).join(" + ") || "Tutar yok";
+
+  function whatsappMetni() {
+    const satirlar = fisler.map((f, i) => {
+      const k = kurus(f.tutar);
+      const ad = f.satici.replace(/[*_~`]/g, "").trim() || "İşyeri okunamadı";
+      return `${i + 1}. *${ad}*\n${tarihYaz(f.tarih)} | ${f.kategori} | ${k === null ? "Tutar yok" : para(k, f.para)}`;
+    });
+    return [
+      `*Fiş özeti* (${fisler.length} fiş)`,
+      satirlar.join("\n\n"),
+      ["*Kategoriler*", ...[...kategoriler].map(([a, k]) => `${a.split("|")[0]}: ${para(k, a.split("|")[1])}`)].join("\n"),
+      `*Genel toplam: ${toplamMetni}*` + (tutarsiz ? `\n(${tutarsiz} fişin tutarı yok, toplama katılmadı)` : ""),
+    ].join("\n\n");
+  }
+
+  async function kopyala() {
+    try {
+      await navigator.clipboard.writeText(whatsappMetni());
+      setKopyaDurumu("Kopyalandı");
+    } catch {
+      setKopyaDurumu("Kopyalanamadı, metni elle seçin");
+    }
+    setTimeout(() => setKopyaDurumu(""), 3000);
+  }
+
   return (
     <>
       <main>
         <header>
           <h1>Fiş Tarayıcı</h1>
-          <p>Fişleri yan yana dizip tek fotoğrafta çekebilirsiniz. Her biri ayrı okunur.</p>
+          <p>Fişleri koyu bir zemine aralıklı dizip tek fotoğrafta çekin. Fotoğraflar cihazınızdan çıkmaz.</p>
         </header>
 
         <div className="cekim">
@@ -178,29 +203,11 @@ export default function Sayfa() {
           <input ref={galeri} type="file" accept="image/*,.heic,.heif" multiple hidden onChange={secildi} />
         </div>
 
-        {kodIste && (
-          <form
-            className="kod"
-            onSubmit={(e) => {
-              e.preventDefault();
-              localStorage.setItem("erisim-kodu", String(new FormData(e.currentTarget).get("kod")).trim());
-              const d = kodIste;
-              setKodIste(null);
-              void ekle(d);
-            }}
-          >
-            <label htmlFor="kod">Erişim kodunu girin</label>
-            <div>
-              <input id="kod" name="kod" type="password" required autoFocus />
-              <button className="ana">Devam et</button>
-            </div>
-          </form>
-        )}
-
         <div aria-live="polite">
           {bekleyen > 0 && (
             <p className="durum">
-              <span className="donen" /> Fişler okunuyor{bekleyen > 1 ? ` (${bekleyen} fotoğraf)` : ""}
+              <span className="donen" /> {ilerleme}
+              {bekleyen > 1 ? ` (${bekleyen} fotoğraf kaldı)` : ""}
             </p>
           )}
           {uyarilar.map((u, i) => (
@@ -211,7 +218,7 @@ export default function Sayfa() {
         </div>
 
         <ul className="liste">
-          {fisler.map((f) => (
+          {fisler.map((f, i) => (
             <li key={f.id}>
               <a href={f.url} target="_blank" rel="noreferrer" aria-label="Taramayı büyüt">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -247,11 +254,34 @@ export default function Sayfa() {
                     <span>{f.para}</span>
                   </label>
                 </div>
-                {f.kontrol && <span className="kontrol">Tutar net okunmadı, kontrol edin.</span>}
+                {f.kontrol && <span className="kontrol">Tutar doğrulanamadı, kontrol edin.</span>}
+                {tekrarMi(f, i) && (
+                  <span className="kontrol">Bu tutar yukarıda da var. Aynı alışverişin slibiyse silin.</span>
+                )}
               </div>
             </li>
           ))}
         </ul>
+
+        {fisler.length > 0 && (
+          <section className="mesaj">
+            <h2>WhatsApp mesajı</h2>
+            <pre>{whatsappMetni()}</pre>
+            <button onClick={kopyala} disabled={bekleyen > 0} aria-live="polite">
+              {kopyaDurumu || "WhatsApp mesajını kopyala"}
+            </button>
+          </section>
+        )}
+
+        <p className="kunye">
+          Yapan:{" "}
+          <a href="https://github.com/ulascan54" target="_blank" rel="noreferrer">
+            Ulaş Can Demirbağ
+          </a>
+          <a href="https://github.com/ulascan54/fis-tarayici" target="_blank" rel="noreferrer">
+            GitHub&apos;da yıldız ver ★
+          </a>
+        </p>
       </main>
 
       {fisler.length > 0 && (
@@ -273,7 +303,7 @@ export default function Sayfa() {
                   {fisler.length} fiş{tutarsiz ? `, ${tutarsiz} tanesinin tutarı yok` : ""}
                 </small>
                 <strong className="toplam">
-                  {[...toplamlar].map(([b, k]) => para(k, b)).join(" + ") || "Tutar yok"}
+                  {toplamMetni}
                 </strong>
               </div>
               <button className="ana" onClick={indir} disabled={pdfHazirlaniyor || bekleyen > 0}>
