@@ -119,6 +119,13 @@ export default function Sayfa() {
     setFisler((o) => o.filter((x) => x.id !== f.id));
   }
 
+  function temizle() {
+    if (!window.confirm(`${fisler.length} fişin hepsi silinsin mi? Bu geri alınamaz.`)) return;
+    fisler.forEach((f) => URL.revokeObjectURL(f.url));
+    setFisler([]);
+    setUyarilar([]);
+  }
+
   async function indir() {
     setPdfHazirlaniyor(true);
     try {
@@ -216,6 +223,15 @@ export default function Sayfa() {
             </p>
           ))}
         </div>
+
+        {fisler.length > 0 && (
+          <div className="baslik">
+            <h2>{fisler.length} fiş</h2>
+            <button className="sil" onClick={temizle} disabled={bekleyen > 0}>
+              Tümünü temizle
+            </button>
+          </div>
+        )}
 
         <ul className="liste">
           {fisler.map((f, i) => (
