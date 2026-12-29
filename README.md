@@ -1,5 +1,7 @@
 # Fiş Tarayıcı
 
+**Canlı: https://fis-tarayici.vercel.app**
+
 Fişleri yan yana dizip tek fotoğrafta çekin. Uygulama her fişi ayırır, düzeltir, tutarını ve kategorisini okur, hepsini tek PDF olarak indirir.
 
 Her şey tarayıcıda, cihazın kendisinde çalışır. Fotoğraflar hiçbir sunucuya gönderilmez, API anahtarı gerekmez.
