@@ -74,10 +74,10 @@ input, select {
 }
 .bilgi { min-width: 0; }
 .ust { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
-.ust strong { overflow-wrap: anywhere; }
+.ust .ad { flex: 1; min-width: 0; font-weight: 700; }
 .sil { min-height: 32px; padding: 0 8px; margin: -4px -4px 0 0; border: 0; background: none; color: var(--soluk); font-weight: 500; }
 .tarih, .kontrol { font-size: 14px; }
-.tarih { color: var(--soluk); }
+.tarih { color: var(--soluk); margin-top: 8px; width: 100%; min-width: 0; }
 .alanlar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .alanlar select { width: 100%; min-width: 0; }
 .tutar { display: flex; align-items: center; gap: 6px; min-width: 0; }

@@ -116,16 +116,14 @@ export function bolgeler(d: Uint8ClampedArray, w: number, h: number): Bolge[] {
     return sonuc;
   }
 
-  function olc(pikseller: Int32Array, kagit = true): Bolge | null {
+  function sar(pikseller: ArrayLike<number>) {
     const sol = new Map<number, number>();
     const sag = new Map<number, number>();
-    let cerceve = 0;
-    for (const p of pikseller) {
-      const y = (p / w) | 0;
-      const x = p - y * w;
+    for (let i = 0; i < pikseller.length; i++) {
+      const y = (pikseller[i] / w) | 0;
+      const x = pikseller[i] - y * w;
       if (x < (sol.get(y) ?? Infinity)) sol.set(y, x);
       if (x > (sag.get(y) ?? -1)) sag.set(y, x);
-      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) cerceve++;
     }
     const uclar: Nokta[] = [];
     for (const [y, x] of sol) uclar.push({ x, y }, { x, y: y + 1 });
@@ -133,54 +131,111 @@ export function bolgeler(d: Uint8ClampedArray, w: number, h: number): Bolge[] {
     const zarf = disbukey(uclar);
     const r = enKucukDikdortgen(zarf);
     if (!r.koseler || Math.min(r.w, r.h) < KENAR * 0.05) return null;
-    // Zemin parçaları fotoğrafın kenarına yaslanır; fişler çoğunlukla yaslanmaz.
-    if (kagit && cerceve / (2 * (r.w + r.h)) > 0.3) return null;
-    const zarfAlani = alan(zarf);
-    if (kagit && pikseller.length / zarfAlani < 0.55) return null;
-    return { koseler: r.koseler, doluluk: zarfAlani / r.alan };
+    return { koseler: r.koseler, doluluk: alan(zarf) / r.alan };
   }
 
-  // Dört kenarın en zayıfındaki iç-dış parlaklık farkı. Fotoğraf dışına taşan kenar sayılmaz.
-  function sinir(k: Dortgen) {
-    const m = { x: (k[0].x + k[2].x) / 2, y: (k[0].y + k[2].y) / 2 };
-    let en = Infinity;
-    for (let i = 0; i < 4; i++) {
-      const [a, b] = [k[i], k[(i + 1) % 4]];
-      const boy = Math.hypot(b.x - a.x, b.y - a.y);
-      let [nx, ny] = [(b.y - a.y) / boy, (a.x - b.x) / boy];
-      if ((m.x - a.x) * nx + (m.y - a.y) * ny > 0) [nx, ny] = [-nx, -ny];
-      const farklar: number[] = [];
-      for (let j = 1; j < 24; j++) {
-        const x = a.x + ((b.x - a.x) * j) / 24;
-        const y = a.y + ((b.y - a.y) * j) / 24;
-        // Perspektifte dikdörtgen kenarı kâğıttan biraz ayrılır; birkaç uzaklığın en iyisini al.
-        let fark = -Infinity;
-        for (const kay of [0, -4, -8]) {
-          const [dx, dy] = [Math.round(x + nx * (kay + 5)), Math.round(y + ny * (kay + 5))];
-          const [ix, iy] = [Math.round(x + nx * (kay - 5)), Math.round(y + ny * (kay - 5))];
-          if (Math.min(dx, dy, ix, iy) < 0 || Math.max(dx, ix) >= w || Math.max(dy, iy) >= h) continue;
-          fark = Math.max(fark, puan[iy * w + ix] - puan[dy * w + dx]);
-        }
-        if (fark > -Infinity) farklar.push(fark);
-      }
-      if (farklar.length < 8) continue;
-      farklar.sort((p, q) => p - q);
-      en = Math.min(en, farklar[Math.floor(farklar.length * 0.3)]);
+  // Parçanın yazı deliklerini doldurur, ince bağlantılarını koparır (kâğıda değen desen, birbirine
+  // değen fişler) ve kalan her gövdeyi kendi kenarı boyunca, dışındaki zeminle karşılaştırır.
+  function kagitlar(pikseller: Int32Array) {
+    const PAY = 8;
+    let [x0, y0, x1, y1] = [w, h, 0, 0];
+    for (const p of pikseller) {
+      const y = (p / w) | 0;
+      const x = p - y * w;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
     }
+    const [ox, oy] = [x0 - PAY, y0 - PAY];
+    const [bw, bh] = [x1 - x0 + 1 + 2 * PAY, y1 - y0 + 1 + 2 * PAY];
+    const maske = new Float32Array(bw * bh);
+    for (const p of pikseller) maske[(((p / w) | 0) - oy) * bw + (p % w) - ox] = 1;
+
+    const dis = new Uint8Array(bw * bh);
+    const yigin = [0];
+    dis[0] = 1;
+    while (yigin.length) {
+      const p = yigin.pop()!;
+      const x = p % bw;
+      for (const q of [x > 0 ? p - 1 : -1, x < bw - 1 ? p + 1 : -1, p - bw, p + bw])
+        if (q >= 0 && q < dis.length && !dis[q] && !maske[q]) {
+          dis[q] = 1;
+          yigin.push(q);
+        }
+    }
+    for (let i = 0; i < maske.length; i++) maske[i] = dis[i] ? 0 : 1;
+
+    const cekirdek = kayanUc(maske, bw, bh, PAY, false);
+    const sonuc: (Bolge & { fark: number; pikseller: number[] })[] = [];
+    for (let bas = 0; bas < cekirdek.length; bas++) {
+      if (cekirdek[bas] !== 1) continue;
+      const govde = new Float32Array(bw * bh);
+      const sira = [bas];
+      cekirdek[bas] = 0;
+      while (sira.length) {
+        const p = sira.pop()!;
+        govde[p] = 1;
+        for (const q of [p - 1, p + 1, p - bw, p + bw])
+          if (cekirdek[q] === 1) {
+            cekirdek[q] = 0;
+            sira.push(q);
+          }
+      }
+      const acik = kayanUc(govde, bw, bh, PAY, true);
+      const ic: number[] = [];
+      for (let i = 0; i < acik.length; i++)
+        if (acik[i] && maske[i]) ic.push((((i / bw) | 0) + oy) * w + (i % bw) + ox);
+      if (ic.length < enAz) continue;
+      // Masa ve zemin parçaları fotoğrafın kenarı boyunca uzanır.
+      const cerceve = ic.filter((p) => p < w || p >= w * (h - 1) || p % w === 0 || p % w === w - 1).length;
+      if (cerceve > 1.2 * Math.sqrt(ic.length)) continue;
+      const b = sar(ic);
+      if (!b || b.doluluk < 0.72 || ic.length / alan(b.koseler) < 0.68) continue;
+      const fark = kenarFarki(acik, bw, bh, ox, oy, b.koseler);
+      if (fark >= 10) sonuc.push({ ...b, fark, pikseller: ic });
+    }
+    return sonuc;
+  }
+
+  // Dört yanın en zayıfında, kenarın hemen içi ile hemen dışı arasındaki parlaklık farkı.
+  function kenarFarki(govde: Float32Array, bw: number, bh: number, ox: number, oy: number, k: Dortgen) {
+    const icYan: number[][] = [[], [], [], []];
+    const disYan: number[][] = [[], [], [], []];
+    const dar = kayanUc(govde, bw, bh, 5, false);
+    const icKenar = kayanUc(govde, bw, bh, 1, false);
+    const genis = kayanUc(govde, bw, bh, 6, true);
+    const disKenar = kayanUc(govde, bw, bh, 2, true);
+    const boylar = k.map((p, i) => Math.hypot(k[(i + 1) % 4].x - p.x, k[(i + 1) % 4].y - p.y));
+    for (let i = 0; i < govde.length; i++) {
+      const icte = icKenar[i] && !dar[i];
+      if (!icte && !(genis[i] && !disKenar[i])) continue;
+      const n = { x: (i % bw) + ox, y: ((i / bw) | 0) + oy };
+      if (n.x < 0 || n.y < 0 || n.x >= w || n.y >= h) continue;
+      let yan = 0;
+      let en = Infinity;
+      for (let j = 0; j < 4; j++) {
+        const u = Math.abs(capraz(k[j], k[(j + 1) % 4], n)) / boylar[j];
+        if (u < en) [en, yan] = [u, j];
+      }
+      (icte ? icYan : disYan)[yan].push(puan[n.y * w + n.x]);
+    }
+    const dilim = (a: number[], q: number) => a.sort((x, y) => x - y)[Math.floor(a.length * q)];
+    let en = Infinity;
+    for (let j = 0; j < 4; j++)
+      if (icYan[j].length > 20 && disYan[j].length > 20) en = Math.min(en, dilim(icYan[j], 0.5) - dilim(disYan[j], 0.6));
     return en === Infinity ? 0 : en;
   }
 
-  const adaylar: (Bolge & { not: number; pikseller: Int32Array })[] = [];
+  const adaylar: (Bolge & { not: number; pikseller: number[] })[] = [];
   let katman = [Int32Array.from({ length: w * h }, (_, i) => i)];
   for (let sv = 1; sv <= SEVIYE && katman.length; sv++) {
     const esik = alt + ((ust - alt) * sv) / (SEVIYE + 1);
     katman = katman.flatMap((p) => parcalar(p, esik));
-    for (const pikseller of katman) {
-      const b = olc(pikseller);
-      if (!b || b.doluluk < 0.78) continue;
-      const fark = sinir(b.koseler);
-      if (fark < 10) continue;
-      adaylar.push({ ...b, pikseller, not: Math.min(fark, 45) / 45 + b.doluluk + pikseller.length / (w * h) / 2 });
+    for (const parca of katman) {
+      if (parca.length > w * h * 0.6) continue;
+      for (const k of kagitlar(parca))
+        adaylar.push({ ...k, not: Math.min(k.fark, 45) / 45 + k.doluluk + k.pikseller.length / (w * h) / 2 });
     }
   }
   adaylar.sort((a, b) => b.not - a.not);
@@ -202,13 +257,26 @@ export function bolgeler(d: Uint8ClampedArray, w: number, h: number): Bolge[] {
   const genis = kayanUc(Float32Array.from(yazi), w, h, 14, true);
   const yaziPikselleri: number[] = [];
   for (let i = 0; i < genis.length; i++) if (genis[i]) yaziPikselleri.push(i);
+  const parlaklik = puan.slice();
   puan.set(genis);
   for (const kume of parcalar(Int32Array.from(yaziPikselleri), 0.5)) {
     const harfler = kume.filter((p) => yazi[p]);
-    const b = olc(harfler, false);
+    const b = sar(harfler);
     if (!b || harfler.length < w * h * 0.0008) continue;
     const yogunluk = harfler.length / alan(b.koseler);
     if (yogunluk < 0.03 || yogunluk > 0.45) continue;
+    // Koyu zemindeki açık renk logo da yazıya benzer; fişte ise alanın çoğu açık renk kâğıttır.
+    const zemin = harfler.map((p) => tepe[p]).sort()[harfler.length >> 1];
+    const alanPikselleri = new Uint8Array(w * h);
+    boya(alanPikselleri, b.koseler, w, h);
+    let [acik, toplam, cakisan] = [0, 0, 0];
+    for (let i = 0; i < alanPikselleri.length; i++)
+      if (alanPikselleri[i]) {
+        toplam++;
+        if (parlaklik[i] > zemin * 0.8) acik++;
+        cakisan += dolu[i];
+      }
+    if (acik / toplam < 0.55 || cakisan / toplam > 0.1) continue;
     secilen.push({ ...b, koseler: buyut(b.koseler, 10) });
   }
   return secilen;
@@ -240,23 +308,27 @@ function buyut(q: Dortgen, pay: number) {
   }) as Dortgen;
 }
 
-// Kare pencerede en büyük (ya da en küçük) değer; satır ve sütun ayrı ayrı.
+// Kare pencerede en büyük (ya da en küçük) değer; satır ve sütun ayrı ayrı. Her çizgi pencere
+// boyunda bloklara bölünür, böylece süre pencerenin büyüklüğünden etkilenmez (van Herk).
 function kayanUc(kaynak: Float32Array, w: number, h: number, r: number, buyuk: boolean) {
-  const sec = buyuk ? Math.max : Math.min;
-  const ara = new Float32Array(w * h);
+  const isaret = buyuk ? 1 : -1;
+  const pencere = 2 * r + 1;
   const son = new Float32Array(w * h);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      let v = kaynak[y * w + x];
-      for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) v = sec(v, kaynak[y * w + k]);
-      ara[y * w + x] = v;
-    }
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      let v = ara[y * w + x];
-      for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) v = sec(v, ara[k * w + x]);
-      son[y * w + x] = v;
-    }
+  const uzun = Math.max(w, h) + 2 * r;
+  const dizi = new Float32Array(uzun);
+  const ileri = new Float32Array(uzun);
+  const geri = new Float32Array(uzun);
+  const cizgi = (kay: Float32Array, bas: number, adim: number, n: number) => {
+    const m = n + 2 * r;
+    dizi.fill(-Infinity, 0, m);
+    for (let i = 0; i < n; i++) dizi[i + r] = isaret * kay[bas + i * adim];
+    for (let i = 0; i < m; i++) ileri[i] = i % pencere ? Math.max(ileri[i - 1], dizi[i]) : dizi[i];
+    for (let i = m - 1; i >= 0; i--)
+      geri[i] = i === m - 1 || i % pencere === pencere - 1 ? dizi[i] : Math.max(geri[i + 1], dizi[i]);
+    for (let i = 0; i < n; i++) son[bas + i * adim] = isaret * Math.max(geri[i], ileri[i + 2 * r]);
+  };
+  for (let y = 0; y < h; y++) cizgi(kaynak, y * w, 1, w);
+  for (let x = 0; x < w; x++) cizgi(son, x, w, h);
   return son;
 }
 

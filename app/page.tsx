@@ -242,12 +242,24 @@ export default function Sayfa() {
               </a>
               <div className="bilgi">
                 <div className="ust">
-                  <strong>{f.satici || "İşyeri okunamadı"}</strong>
+                  <input
+                    className="ad"
+                    aria-label="İşyeri"
+                    placeholder="İşyeri okunamadı"
+                    value={f.satici}
+                    onChange={(e) => degistir(f.id, { satici: e.target.value })}
+                  />
                   <button className="sil" onClick={() => sil(f)} aria-label={`${f.satici || "Fişi"} sil`}>
                     Sil
                   </button>
                 </div>
-                <span className="tarih">{tarihYaz(f.tarih)}</span>
+                <input
+                  className="tarih"
+                  type="date"
+                  aria-label="Tarih"
+                  value={f.tarih ?? ""}
+                  onChange={(e) => degistir(f.id, { tarih: e.target.value || null })}
+                />
                 <div className="alanlar">
                   <select
                     aria-label="Kategori"

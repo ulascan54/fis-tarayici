@@ -178,6 +178,10 @@ export function taramaGorunumu(kaynak: HTMLCanvasElement) {
       kagit[ty * gx + tx] = Math.max(v, 60);
     }
 
+  // Yırtık kenarın dışındaki koyu zemini kâğıt sanıp parlatma; kapkara kalsın ki kenarSil temizlesin.
+  const olagan = [...kagit].sort((a, b) => a - b)[Math.floor(kagit.length * 0.6)];
+  for (let i = 0; i < kagit.length; i++) kagit[i] = Math.max(kagit[i], olagan * 0.6);
+
   const oranlar = new Float32Array(w * h);
   for (let y = 0; y < h; y++) {
     const fy = Math.min(gy - 1, Math.max(0, (y + 0.5) / kare - 0.5));
@@ -205,7 +209,7 @@ export function taramaGorunumu(kaynak: HTMLCanvasElement) {
 // Kâğıdın dışında kalan koyu zemin şeritlerini, görselin kenarından başlayarak beyaza boyar.
 // Derinlik sınırlı: kenara değen bir yazıdan içeri doğru ilerlemesin.
 function kenarSil(d: Uint8ClampedArray, w: number, h: number) {
-  const derin = Math.round(Math.min(w, h) * 0.07);
+  const derin = Math.round(Math.min(w, h) * 0.15);
   const yigin: number[] = [];
   const ekle = (x: number, y: number) => {
     if (x < 0 || y < 0 || x >= w || y >= h) return;

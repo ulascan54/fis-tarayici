@@ -16,6 +16,7 @@ export type Kategori = (typeof KATEGORILER)[number];
 export type Satir = { metin: string; guven: number };
 export type FisBilgisi = {
   satici: string;
+  saticiGuven: number;
   tarih: string | null;
   kategori: Kategori;
   kurus: number | null;
@@ -25,7 +26,7 @@ export type FisBilgisi = {
 
 // Kelime başında aranır; işyeri adındaki eşleşme ürün satırındakinden ağır basar.
 const IPUCLARI: [Kategori, string][] = [
-  ["Yiyecek", "LOKANTA RESTORAN RESTAURANT KAFE CAFE KAHVE COFFEE STARBUCKS BURGER PIZZA KEBAP KEBAB DONER KOFTE PIDE LAHMACUN BOREK SIMIT PASTANE FIRIN EKMEK MARKET SUPERMARKET MIGROS CARREFOUR BIM SOK GIDA MANAV KASAP BUFE CORBA AYRAN CAY SU SUT PEYNIR YOGURT YUMURTA DOMATES MEYVE SEBZE TAVUK TATLI YEMEK CIKOLATA"],
+  ["Yiyecek", "YIYECEK ICECEK LOUNGE LOKANTA RESTORAN RESTAURANT KAFE CAFE KAHVE COFFEE STARBUCKS BURGER PIZZA KEBAP KEBAB DONER KOFTE PIDE LAHMACUN BOREK SIMIT PASTANE FIRIN EKMEK MARKET SUPERMARKET MIGROS CARREFOUR BIM SOK GIDA MANAV KASAP BUFE CORBA AYRAN CAY SU SUT PEYNIR YOGURT YUMURTA DOMATES MEYVE SEBZE TAVUK TATLI YEMEK CIKOLATA"],
   ["Ulaşım", "TAKSI TAXI OTOPARK PARK OTOBUS BILET SEYAHAT HAVAYOLLARI UCAK TCDD FERIBOT KOPRU HGS OGS UBER VAPUR TURIZM"],
   ["Yakıt", "PETROL AKARYAKIT BENZIN MOTORIN DIZEL KURSUNSUZ LPG OTOGAZ OPET SHELL AYTEMIZ POMPA PLAKA SARJ"],
   ["Konaklama", "OTEL HOTEL PANSIYON HOSTEL KONAKLAMA GECELEME RESORT"],
@@ -53,7 +54,8 @@ function mesafe(a: string, b: string) {
 }
 
 export function tutarlar(metin: string): number[] {
-  const t = metin.replace(/(?<=[\d.,])[Oo](?=[\d.,]|\b)/g, "0").replace(/(?<=\d)\s?([.,])\s?(?=\d)/g, "$1");
+  // "*1 525,00": soluk baskıda binlik noktası kaybolur, yıldızdan sonraki boşluk binliktir.
+  const t = metin.replace(/(?<=[*+«"'“”^.]\s?\d{1,3}) (?=\d{3}\s?[.,]\s?\d{2}(?!\d))/g, "").replace(/(?<=[\d.,])[Oo](?=[\d.,]|\b)/g, "0").replace(/(?<=\d)\s?([.,])\s?(?=\d)/g, "$1");
   return [...t.matchAll(/(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{1,6})[.,](\d{2})(?![\d.,]*\d)/g)].map(
     (m) => Number(m[1].replace(/\D/g, "")) * 100 + Number(m[2]),
   );
@@ -68,6 +70,16 @@ function tarihBul(satirlar: Satir[]) {
       return `${m[3].length === 2 ? "20" + m[3] : m[3]}-${m[2]}-${m[1]}`;
   }
   return null;
+}
+
+// Tek başına okunan tarih satırı: "2212-2026" gibi, ayraç kaybolsa da sekiz rakam yeter.
+export function rakamdanTarih(metin: string) {
+  const m = metin.replace(/\D/g, "").match(/^(\d{2})(\d{2})(20\d{2})$/);
+  if (!m) return null;
+  const tarih = `${m[3]}-${m[2]}-${m[1]}`;
+  const t = new Date(`${tarih}T00:00:00Z`);
+  const gecerli = !isNaN(+t) && t.toISOString().startsWith(tarih) && +t < Date.now() + 864e5;
+  return gecerli ? tarih : null;
 }
 
 export function fisiCoz(satirlar: Satir[]): FisBilgisi {
@@ -107,12 +119,18 @@ export function fisiCoz(satirlar: Satir[]): FisBilgisi {
   const secilen = adaylar[0];
   if (secilen) {
     kurus = secilen.deger;
+    const baskaSatirda = (k: number) => s.some((x, i) => i !== secilen.i && !kdv(i) && x.tutar.includes(k));
+    // Tutarın önündeki "*" bazen 1 ya da 4 okunur: 1619,00 yerine başka satırda 619,00 varsa odur.
+    const metinKurus = String(kurus);
+    if (/^[14]\d{4,}$/.test(metinKurus) && !baskaSatirda(kurus) && baskaSatirda(Number(metinKurus.slice(1))))
+      kurus = Number(metinKurus.slice(1));
+    const deger = kurus;
     // Aynı tutar başka satırda da geçiyorsa ya da ürünlerin toplamı tutuyorsa okuma doğrudur.
-    const tekrar = s.some((x, i) => i !== secilen.i && !kdv(i) && x.tutar.includes(secilen.deger));
+    const tekrar = baskaSatirda(deger);
     const ilkToplam = Math.min(...adaylar.map((a) => a.i));
     let urunler = 0;
     for (let i = 0; i < ilkToplam; i++) if (!kdv(i) && !var_(i, "TOPLAM")) urunler += s[i].tutar.at(-1) ?? 0;
-    kesin = secilen.sira >= 3 && (tekrar || urunler === secilen.deger);
+    kesin = secilen.sira >= 3 && (tekrar || urunler === deger);
   } else {
     const hepsi = s.flatMap((x, i) => (kdv(i) || var_(i, "NAKIT") || var_(i, "PARA") ? [] : x.tutar));
     if (hepsi.length) kurus = Math.max(...hepsi);
@@ -120,9 +138,9 @@ export function fisiCoz(satirlar: Satir[]): FisBilgisi {
 
   const adSatiri = s.slice(0, 6).find(
     (x) =>
-      x.guven > 40 &&
+      x.guven > 20 &&
       (x.metin.match(/\p{L}/gu)?.length ?? 0) >= 4 &&
-      !/TESEKKUR|HOSGELDIN|BILGI FISI|E-?ARSIV|E-?FATURA|MALI DEGERI/.test(x.buyuk),
+      !/TESEKKUR|HOSGELDIN|BILGI FISI|E-?ARSIV|E-?FATURA|MALI DEGERI|\bMAH|\bCAD|\bVD\b/.test(x.buyuk),
   );
   const satici = adSatiri?.metin.replace(/^[^\p{L}\d]+|[^\p{L}\d.)]+$/gu, "").trim() ?? "";
 
@@ -134,11 +152,28 @@ export function fisiCoz(satirlar: Satir[]): FisBilgisi {
     let p = 0;
     for (const x of adresHaric)
       for (const kelime of x.kelimeler)
-        if (ipuclari.some((q) => (q.length < 4 ? kelime === q : kelime.startsWith(q)))) p += x === adSatiri ? 4 : 1;
+        if (ipuclari.some((q) => (q.length < 4 ? kelime === q : kelime.startsWith(q))))
+          // Yazarkasanın bastığı "YİYECEK" kısmı işyerinin adından daha kesindir.
+          p += /^(YIYECEK|ICECEK)$/.test(kelime) ? 6 : x === adSatiri ? 4 : 1;
     if (p > enIyi) [enIyi, kategori] = [p, k];
   }
 
   const butun = s.map((x) => x.buyuk).join("\n");
   const para = /₺|\bTL\b|\bTRY\b|KDV/.test(butun) ? "TRY" : /€|\bEUR/.test(butun) ? "EUR" : /\$|\bUSD\b/.test(butun) ? "USD" : "TRY";
-  return { satici, tarih: tarihBul(satirlar), kategori, kurus, para, kesin };
+  return { satici, saticiGuven: satici ? adSatiri!.guven : 0, tarih: tarihBul(satirlar), kategori, kurus, para, kesin };
+}
+
+// Aynı fişin iki ayrı okumasını birleştirir. İki okuma aynı tutarı verirse tutar kesindir.
+export function birlestir(a: FisBilgisi, b: FisBilgisi): FisBilgisi {
+  const ad = b.saticiGuven > a.saticiGuven ? b : a;
+  const tutar = b.kurus !== null && (a.kurus === null || (b.kesin && !a.kesin)) ? b : a;
+  return {
+    satici: ad.satici,
+    saticiGuven: ad.saticiGuven,
+    tarih: a.tarih ?? b.tarih,
+    kategori: a.kategori === "Diğer" ? b.kategori : a.kategori,
+    kurus: tutar.kurus,
+    para: tutar.para,
+    kesin: a.kurus === b.kurus ? a.kurus !== null : a.kesin !== b.kesin,
+  };
 }
